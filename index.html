@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Detecting Unseen Objects in Desert Terrain | CS 566 Project</title>
+<style>
+  :root {
+    --ink: #1f2328;
+    --muted: #5b6168;
+    --accent: #b5482a;      /* Mars-dust red */
+    --accent-soft: #f6e9e3;
+    --line: #e3e0dc;
+    --bg: #fdfcfa;
+    --todo: #fff7d6;
+    --todo-line: #d9b300;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    line-height: 1.65;
+    font-size: 17px;
+  }
+  header.hero {
+    background: linear-gradient(160deg, #3a1d14 0%, #7a3420 55%, #c0663f 100%);
+    color: #fff;
+    padding: 64px 20px 48px;
+    text-align: center;
+  }
+  .hero h1 { font-size: 2.2rem; margin: 0 0 10px; line-height: 1.25; max-width: 900px; margin-inline: auto; }
+  .hero .subtitle { font-size: 1.1rem; opacity: .9; margin: 0 0 22px; }
+  .authors { font-size: 1.05rem; margin: 0 0 6px; }
+  .affil { opacity: .85; margin: 0 0 24px; font-size: .95rem; }
+  .links { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+  .links a {
+    color: #fff; text-decoration: none; border: 1px solid rgba(255,255,255,.6);
+    padding: 8px 16px; border-radius: 999px; font-size: .95rem;
+  }
+  .links a:hover { background: rgba(255,255,255,.15); }
+  .papers-label { margin: 22px 0 8px; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; opacity: .75; }
+  .links.papers a { font-size: .88rem; padding: 6px 14px; border-style: dashed; }
+
+  nav {
+    position: sticky; top: 0; z-index: 10;
+    background: rgba(253,252,250,.96); border-bottom: 1px solid var(--line);
+    backdrop-filter: blur(6px);
+  }
+  nav ul { list-style: none; margin: 0 auto; padding: 0 12px; display: flex; flex-wrap: wrap; justify-content: center; max-width: 1000px; }
+  nav a { display: block; padding: 12px 12px; color: var(--muted); text-decoration: none; font-size: .92rem; }
+  nav a:hover { color: var(--accent); }
+
+  main { max-width: 900px; margin: 0 auto; padding: 24px 20px 64px; }
+  section { padding-top: 28px; }
+  h2 { font-size: 1.6rem; border-bottom: 2px solid var(--accent); padding-bottom: 6px; margin: 24px 0 16px; }
+  h3 { font-size: 1.2rem; margin: 26px 0 8px; }
+  a { color: var(--accent); }
+
+  figure { margin: 22px 0; text-align: center; }
+  figure img { max-width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #fff; }
+  figcaption { font-size: .9rem; color: var(--muted); margin-top: 8px; text-align: left; }
+
+  table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: .95rem; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: center; }
+  th { background: var(--accent-soft); }
+  td:first-child, th:first-child { text-align: left; }
+
+  .callout { background: var(--accent-soft); border-left: 4px solid var(--accent); padding: 12px 16px; border-radius: 4px; margin: 16px 0; }
+
+  /* Placeholders: easy to spot, easy to delete */
+  .todo {
+    background: var(--todo); border: 2px dashed var(--todo-line);
+    padding: 14px 16px; border-radius: 6px; margin: 16px 0; color: #5a4a00;
+  }
+  .todo::before { content: "PLACEHOLDER — "; font-weight: 700; }
+  .todo-box {
+    background: var(--todo); border: 2px dashed var(--todo-line); color: #5a4a00;
+    display: flex; align-items: center; justify-content: center; text-align: center;
+    min-height: 260px; border-radius: 6px; padding: 20px; font-weight: 600;
+  }
+  span.todo-inline { background: var(--todo); border-bottom: 2px dashed var(--todo-line); padding: 0 4px; }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .timeline { list-style: none; padding: 0; margin: 0; border-left: 3px solid var(--line); }
+  .timeline li { position: relative; padding: 0 0 14px 20px; }
+  .timeline li::before { content: ""; position: absolute; left: -8px; top: 7px; width: 13px; height: 13px; border-radius: 50%; background: var(--accent); }
+  .timeline .date { font-weight: 600; }
+
+  .team { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+  .member { border: 1px solid var(--line); border-radius: 8px; padding: 14px; text-align: center; background: #fff; }
+  .member .photo { width: 96px; height: 96px; border-radius: 50%; margin: 0 auto 10px; background: var(--todo); border: 2px dashed var(--todo-line); display: flex; align-items: center; justify-content: center; font-size: .75rem; color: #5a4a00; }
+  .member .name { font-weight: 600; }
+  .member .role { font-size: .88rem; color: var(--muted); }
+
+  ol.refs li { margin-bottom: 8px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 24px; border-top: 1px solid var(--line); }
+
+  @media (max-width: 640px) {
+    .hero h1 { font-size: 1.6rem; }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <h1>Detecting Previously Unseen Objects in Desert Terrain for the University Rover Challenge</h1>
+  <p class="subtitle">Lightweight autoencoder anomaly detection with temporal memory, built for a Jetson Orin Nano</p>
+  <p class="authors">Aditya Dharap &middot; Aarav Agrawal &middot; Samarth Lamba &middot; Shafi Khandakar</p>
+  <p class="affil">CS 566: Computer Vision &middot; University of Wisconsin&ndash;Madison &middot; Fall 2026</p>
+  <div class="links">
+    <a href="https://github.com/chillMonkey25/cs566_project" target="_blank" rel="noopener">GitHub</a>
+    <a href="CS566_Project_Proposal.pdf" target="_blank">Project Proposal (PDF)</a>
+    <a href="CS566_Midterm_Report.pdf" target="_blank">Midterm Report (PDF)</a>
+  </div>
+  <p class="papers-label">Based on</p>
+  <div class="links papers">
+    <a href="https://doi.org/10.3390/s22103608" target="_blank" rel="noopener">Mujkic et al. 2022 [1]</a>
+    <a href="https://arxiv.org/abs/2606.26151v1" target="_blank" rel="noopener">Biardeau et al. 2026 [2]</a>
+    <a href="https://datasets.arches-projekt.de/morocco2018/" target="_blank" rel="noopener">MADMAX Dataset [3]</a>
+  </div>
+</header>
+
+<nav>
+  <ul>
+    <li><a href="#overview">Overview</a></li>
+    <li><a href="#motivation">Motivation</a></li>
+    <li><a href="#related">Related Work</a></li>
+    <li><a href="#approach">Approach</a></li>
+    <li><a href="#results">Results</a></li>
+    <li><a href="#discussion">Discussion</a></li>
+    <li><a href="#timeline">Timeline</a></li>
+    <li><a href="#team">Team</a></li>
+    <li><a href="#references">References</a></li>
+  </ul>
+</nav>
+
+<main>
+
+<!-- ===================== OVERVIEW ===================== -->
+<section id="overview">
+  <h2>Overview</h2>
+  <p>
+    In the University Rover Challenge (URC) at the Mars Desert Research Station (MDRS), our rover must find
+    small objects lying on sandy and rocky ground. The objects are only revealed shortly before the
+    competition, so we cannot train a detector such as YOLO on them in advance. On top of that, the rover's
+    video is streamed back over a 900&nbsp;MHz link and heavily compressed, which makes objects that already
+    blend into the terrain even harder for a human operator to spot.
+  </p>
+  <p>
+    Our approach treats the problem as <strong>anomaly detection</strong>: we teach a convolutional autoencoder
+    what "normal" desert terrain looks like, then flag regions it cannot reconstruct well. We then add a
+    <strong>memory module</strong> inspired by recent video transformers so that information from earlier
+    frames helps separate real objects from passing shadows and glare. The goal is to overlay detections on the
+    video <em>before</em> compression, on a Jetson Orin Nano, so they survive the trip to the base station.
+  </p>
+
+  <div class="todo-box">
+    [Teaser figure here: e.g. a rover frame with the detection overlay]
+  </div>
+</section>
+
+<!-- ===================== MOTIVATION ===================== -->
+<section id="motivation">
+  <h2>Motivation</h2>
+  <p>
+    Object identification directly affects our team's score at URC. The rover has to locate and interact
+    with objects under strict time limits, and a missed object or a rock mistaken for one costs time and
+    points. The desert makes this hard: strong sunlight, glare and high-contrast shadows all change how the
+    ground looks from frame to frame.
+  </p>
+  <p>
+    Our team placed <strong>12th out of 38 finalist teams</strong> last season, and the vision system is one
+    of the clearest places to improve. This project also lets us apply computer vision to a real robot,
+    where changes to the method show up directly in how the rover performs in competition.
+  </p>
+  <div class="callout">
+    <strong>What we want the system to find:</strong> objects on the ground, ARUCO tag poles, region
+    boundaries and people, and to report them as bounding boxes and pixel coordinates.
+  </div>
+  <div class="todo">Optional: add a photo of the rover and/or the MDRS competition site here.</div>
+</section>
+
+<!-- ===================== RELATED WORK ===================== -->
+<section id="related">
+  <h2>Related Work &amp; State of the Art</h2>
+  <p>
+    Recent work on unknown-object and anomaly detection increasingly builds on large pretrained vision
+    models. Self-supervised backbones such as <strong>DINOv2</strong> and <strong>CLIP</strong> learn rich
+    features that can highlight regions that do not match the expected scene. Promptable segmentation
+    models such as <strong>SAM</strong> and <strong>SAM&nbsp;2</strong> can isolate objects without a fixed
+    class list, and vision-language models can attach semantic meaning to candidate regions using text prompts.
+  </p>
+  <p>
+    These models generalize well to new objects and lighting, but they need far more compute than a small
+    rover can spare in real time, especially since the Jetson Orin Nano also runs the rover's other
+    perception and planning workloads. We therefore build on two lighter methods:
+  </p>
+  <ul>
+    <li><strong>Mujkic et al. [1]</strong> train a convolutional autoencoder on normal terrain for agricultural
+      vehicles and detect anomalies through reconstruction error. This is our baseline.</li>
+    <li><strong>Biardeau et al. [2]</strong> use a memory-enhanced video transformer that draws on previous
+      frames to improve obstacle detection for an agricultural rover. This inspires our temporal memory module.</li>
+  </ul>
+</section>
+
+<!-- ===================== APPROACH ===================== -->
+<section id="approach">
+  <h2>Approach</h2>
+
+  <div class="todo-box" style="min-height:200px">
+    [Pipeline diagram here: camera frame &rarr; autoencoder &rarr; anomaly map &rarr; memory module &rarr;
+    detections / bounding boxes &rarr; overlay &rarr; compression &rarr; base station]
+  </div>
+
+  <h3>1. Convolutional autoencoder</h3>
+  <p>We follow the architecture of Mujkic et al. [1]:</p>
+  <ul>
+    <li><strong>Encoder:</strong> convolutional layers with 64, 128, 256, 512 and 1024 filters, each followed by
+      batch normalization and LeakyReLU.</li>
+    <li><strong>Bottleneck:</strong> a linear convolutional layer with 16 channels.</li>
+    <li><strong>Decoder:</strong> 1024, 512, 256, 128 and 64 filters with batch normalization and ReLU, ending in a
+      convolution with a sigmoid activation.</li>
+    <li>All convolutions use stride 2, except the last encoder layer and the first decoder layer (stride 1).</li>
+  </ul>
+
+  <h3>2. Training</h3>
+  <p>
+    We trained on the <a href="https://datasets.arches-projekt.de/morocco2018/">MADMAX dataset</a> (Morocco),
+    using locations B, C and E for training and held-out locations D, F and G for validation, with images
+    resized to 768&nbsp;&times;&nbsp;576. The loss is the mean squared error between input and reconstruction.
+  </p>
+  <table>
+    <tr><th>Setting</th><th>Value</th></tr>
+    <tr><td>Optimizer</td><td>Adam (lr 1e-5, &beta; = 0.9 / 0.999)</td></tr>
+    <tr><td>Batch size</td><td>48</td></tr>
+    <tr><td>Precision</td><td>fp16 mixed precision</td></tr>
+    <tr><td>Epochs</td><td>~167 (best checkpoint by validation MSE kept)</td></tr>
+    <tr><td>Training images</td><td>23,462 (11,731 original + 11,731 augmented)</td></tr>
+  </table>
+  <figure>
+    <img src="images/training_curve.png" alt="Training and validation reconstruction MSE per epoch">
+    <figcaption><strong>Figure 1.</strong> Training and validation reconstruction error per epoch. Error levels off after
+      about 40 epochs; the best validation MSE is 0.0103, about twice the training MSE (0.0053), with no sign of
+      overfitting.</figcaption>
+  </figure>
+
+  <h3>3. Data augmentation for desert lighting</h3>
+  <p>
+    Shadows and glare were major problems in our team's previous desert testing, so we want the model to treat
+    them as normal terrain. Each training image received one augmented copy with at least one of:
+  </p>
+  <ul>
+    <li><strong>Shadows (~50%)</strong>: soft-edged shadows shaped like the rover, a mast or pole, or an off-frame rock,
+      always extending from the frame edge so they don't look like isolated objects.</li>
+    <li><strong>Glare (~35%)</strong>: a bright sun bloom near the top or side of the frame, sometimes with flare streaks,
+      ghost reflections or contrast-reducing haze.</li>
+    <li><strong>Terrain mixing (~30%)</strong>: an irregular, color-matched patch from another training frame blended in to
+      create new terrain combinations (very dark regions such as the operator's shadow were excluded).</li>
+  </ul>
+  <div class="todo">Add a before/after grid showing example shadow, glare and terrain-mixing augmentations.</div>
+
+  <h3>4. Anomaly maps</h3>
+  <p>
+    Following Mujkic et al., we compare deep features of the input and its reconstruction. We tested two feature
+    extractors: <strong>VGG19</strong> (as in the original paper) and <strong>our own trained encoder</strong>, which
+    avoids running a second large network.
+  </p>
+  <ol>
+    <li>Compute per-channel mean and standard deviation over the training set for encoder / VGG19 layers 2&ndash;5
+      (excluding the bottleneck).</li>
+    <li>Pass the input <em>x</em> and reconstruction <em>y</em> through the feature extractor and normalize each channel.</li>
+    <li>For each layer, take the absolute difference of normalized features at every location, average over channels,
+      and divide by the mean absolute normalized feature of <em>x</em> for that layer.</li>
+    <li>Bilinearly upsample each per-layer map to 768&nbsp;&times;&nbsp;576 and average them with equal weights.</li>
+  </ol>
+  <p>The paper does not specify how to turn its score into a per-pixel map; this per-location form is our interpretation.</p>
+
+  <h3>5. Temporal memory module</h3>
+  <div class="todo">
+    Describe the memory module inspired by Biardeau et al. [2]: how previous frames are stored, how they are
+    combined with the current anomaly map, and how this suppresses shadows/glare caused by rover motion.
+    Include architecture details and any diagram.
+  </div>
+
+  <h3>6. From anomaly map to detections &amp; overlay</h3>
+  <div class="todo">
+    Describe how anomaly maps are thresholded/segmented into bounding boxes and pixel coordinates, and how the
+    overlay is drawn on the frame before compression on the rover.
+  </div>
+
+  <h3>7. Deployment on the Jetson Orin Nano</h3>
+  <div class="todo">
+    Describe deployment: framework (PyTorch / TensorRT / ONNX?), input resolution, any quantization or
+    optimization, frame skipping + image matching between detections, and integration with the onboard cameras.
+  </div>
+</section>
+
+<!-- ===================== RESULTS ===================== -->
+<section id="results">
+  <h2>Results</h2>
+
+  <h3>Synthetic insertion experiments (midterm)</h3>
+  <p>
+    For each anomaly-map method we chose a threshold targeting a 5% false-alarm rate on clean frames. We then
+    digitally inserted six colored blobs and three white shapes into held-out frames at three sizes and nine
+    positions, for <strong>2,430 trials</strong>, each evaluated alongside its clean version.
+  </p>
+  <table>
+    <tr><th>Colored objects</th><th>VGG19 features</th><th>Encoder features (ours)</th></tr>
+    <tr><td>Detection rate</td><td>88.0%</td><td><strong>97.8%</strong></td></tr>
+    <tr><td>AUROC</td><td>0.971</td><td><strong>0.991</strong></td></tr>
+    <tr><td>IoU with object mask</td><td>0.52</td><td><strong>0.78</strong></td></tr>
+    <tr><td>False-alarm rate</td><td><strong>5.4%</strong></td><td>7.6%</td></tr>
+  </table>
+  <p>
+    The encoder method stayed between 97&ndash;99% detection across object sizes and positions, while VGG19 dropped to
+    about 80&ndash;84% for small objects near the top of the frame. Both methods failed on <strong>white objects</strong>
+    (VGG19 1.6% detected, encoder 0%; AUROC 0.51 and 0.45): smooth, featureless patches often scored <em>lower</em>
+    than textured ground. Because it performs better on colored objects and avoids a second network, we use the
+    encoder method going forward.
+  </p>
+  <figure>
+    <img src="images/synthetic_trials.jpg" alt="Synthetic insertion examples: input, anomaly map, predicted mask">
+    <figcaption><strong>Figure 2.</strong> Examples from the synthetic trials. (a) Encoder features find an inserted red object
+      (IoU 0.75). (b) VGG19 misses a small red object near the horizon. (c) A white rectangle is missed by the encoder
+      method; it scores lower than the ground around it.</figcaption>
+  </figure>
+
+  <h3>Real photos from last year's competition (Utah desert)</h3>
+  <figure>
+    <img src="images/real_canister.jpg" alt="Red canister on gravel: input, reconstruction, anomaly map">
+    <img src="images/real_orange_tool.jpg" alt="Orange tool on rocky slope: input, reconstruction, anomaly map" style="margin-top:10px">
+    <figcaption><strong>Figure 3.</strong> Input, reconstruction and anomaly map on real photos. Top: a red canister on gravel is
+      highlighted, but people and buildings in the background score even higher. Bottom: an orange tool on a rocky slope
+      gets the strongest response in the image while the surrounding rocks stay low.</figcaption>
+  </figure>
+  <figure>
+    <img src="images/failure_far_hammer.jpg" alt="Failure case: distant rock pick hammer barely registers">
+    <figcaption><strong>Figure 4.</strong> Failure case: a rock pick hammer placed far from the camera blends into the terrain
+      and barely registers in the anomaly map.</figcaption>
+  </figure>
+
+  <h3>Autoencoder vs. autoencoder + memory module</h3>
+  <div class="todo">
+    Final comparison on real rover footage with hand-outlined objects (placed by a teammate not working on the vision code).
+    Suggested table columns: Method | Recall (objects found) | False detections (rocks/shadows) | IoU with outlines.
+    Rows: Mujkic et al. baseline [1] &middot; Ours without memory (ablation) &middot; Ours (full).
+  </div>
+
+  <h3>Robustness: compression &amp; glare</h3>
+  <div class="todo">Results on compressed rover video and glare-heavy lighting.</div>
+
+  <h3>User study: finding objects with vs. without overlays</h3>
+  <div class="todo">
+    Results of people searching compressed rover video for hidden objects with and without our overlays
+    (e.g. % objects found, time to find, number of participants).
+  </div>
+
+  <h3>Runtime</h3>
+  <table>
+    <tr><th>Hardware</th><th>Time / frame</th><th>FPS</th></tr>
+    <tr><td>Apple M5 (CPU only, initial test)</td><td>0.231 s</td><td>~4.3</td></tr>
+    <tr><td>Jetson Orin Nano</td><td><span class="todo-inline">TODO</span></td><td><span class="todo-inline">TODO</span></td></tr>
+  </table>
+  <p>Target: 30 FPS. Model load time on the M5 CPU was 0.057 s.</p>
+
+</section>
+
+<!-- ===================== DISCUSSION ===================== -->
+<section id="discussion">
+  <h2>Discussion &amp; Limitations</h2>
+  <ul>
+    <li><strong>Synthetic test objects.</strong> Midterm test objects were digitally inserted with clean edges, no shadows
+      and mostly bright colors. Real objects blend in more easily (e.g. an orange tool on red soil), so these results
+      compare methods but do not establish field performance.</li>
+    <li><strong>Lenient metric.</strong> An object counted as detected if any pixel within 16&nbsp;px passed the threshold,
+      and the encoder method's false-alarm rate (7.6%) exceeded the 5% target.</li>
+    <li><strong>White and featureless objects</strong> remain a major weakness, which matters for equipment and markers.</li>
+    <li><strong>Domain gap.</strong> MADMAX was recorded with a handheld sensor in Morocco, mostly looking down at bare
+      ground; MDRS has different terrain, camera angles and sensors.</li>
+    <li><strong>Background clutter.</strong> People, buildings and horizon features can score higher than the objects we care about.</li>
+  </ul>
+  <div class="todo">Update with final takeaways: did the memory module help? What worked on the Jetson? What surprised you?</div>
+
+  <h3>Future work</h3>
+  <ul>
+    <li>Exposure and image normalization to mimic the rover camera feed; possibly retraining on rover-matched data.</li>
+    <li>A semi-supervised variant using YOLO-style annotations, as explored by Mujkic et al. [1].</li>
+    <li>Better conversion of anomaly maps into detections, since some visible anomalies were not segmented correctly;
+      e.g. reconstruction-error refinement or semantic matching.</li>
+    <li>Processing selected frames and tracking boxes between them with image matching to reach real-time rates.</li>
+  </ul>
+  <div class="todo">Edit this list to reflect what is still open after the final results.</div>
+</section>
+
+<!-- ===================== TIMELINE ===================== -->
+<section id="timeline">
+  <h2>Timeline</h2>
+  <ul class="timeline">
+    <li><span class="date">Sep 29 &ndash; Oct 24:</span> Collect training footage; implement and test the autoencoder baseline.</li>
+    <li><span class="date">Oct 24 &ndash; Oct 28:</span> Compile results and present baseline statistics (midterm).</li>
+    <li><span class="date">Oct 30 &ndash; Nov 18:</span> Add the memory module and compare against the baseline.</li>
+    <li><span class="date">Nov 19 &ndash; Nov 26:</span> Deploy on the Jetson Orin Nano, measure FPS, test overlays before compression.</li>
+    <li><span class="date">Nov 26 &ndash; Dec 1:</span> Analyze final results and prepare the final presentation.</li>
+    <li><span class="date">Dec 1 &ndash; Dec 7:</span> Polish and finish this webpage.</li>
+  </ul>
+</section>
+
+<!-- ===================== TEAM ===================== -->
+<section id="team">
+  <h2>Team</h2>
+  <div class="team">
+    <div class="member"><div class="photo">photo</div><div class="name">Aditya Dharap</div><div class="role">[role / contributions]</div></div>
+    <div class="member"><div class="photo">photo</div><div class="name">Aarav Agrawal</div><div class="role">[role / contributions]</div></div>
+    <div class="member"><div class="photo">photo</div><div class="name">Samarth Lamba</div><div class="role">[role / contributions]</div></div>
+    <div class="member"><div class="photo">photo</div><div class="name">Shafi Khandakar</div><div class="role">[role / contributions]</div></div>
+  </div>
+  <div class="todo">Add your rover team / club name and a link, and each member's contributions.</div>
+</section>
+
+<!-- ===================== REFERENCES ===================== -->
+<section id="references">
+  <h2>References</h2>
+  <ol class="refs">
+    <li>Mujkic, E., Philipsen, M. P., Moeslund, T. B., Christiansen, M. P., &amp; Ravn, O. (2022).
+      Anomaly Detection for Agricultural Vehicles Using Autoencoders. <em>Sensors</em>, 22(10), 3608.
+      <a href="https://doi.org/10.3390/s22103608">https://doi.org/10.3390/s22103608</a></li>
+    <li>Biardeau, T., Capelle-Laiz&eacute;, A., Alwan, S., &amp; Helbert, D. (2026). Unsupervised Memory-Enhanced
+      Video Transformers: Obstacle detection for autonomous agricultural rover. <em>arXiv</em>.
+      <a href="https://arxiv.org/abs/2606.26151v1">https://arxiv.org/abs/2606.26151v1</a></li>
+    <li>MADMAX dataset (Morocco 2018).
+      <a href="https://datasets.arches-projekt.de/morocco2018/">https://datasets.arches-projekt.de/morocco2018/</a></li>
+  </ol>
+</section>
+
+</main>
+
+<footer>
+  CS 566 Computer Vision &middot; University of Wisconsin&ndash;Madison &middot; Fall 2026
+</footer>
+
+</body>
+</html>
