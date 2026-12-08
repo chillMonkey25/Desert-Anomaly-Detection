@@ -4,6 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Detecting Unseen Objects in Desert Terrain | CS 566 Project</title>
+<script>
+  window.MathJax = { tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']] } };
+</script>
+<script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
 <style>
   body {
     max-width: 860px;
@@ -19,14 +23,16 @@
   h2 { font-size: 1.4rem; margin: 40px 0 10px; padding-bottom: 4px; border-bottom: 1px solid #ccc; }
   h3 { font-size: 1.1rem; margin: 26px 0 6px; }
   a { color: #1a5fb4; }
+  code { font-size: .88em; background: #f4f4f4; padding: 1px 4px; }
   .meta { color: #444; margin: 0 0 4px; }
   .links { margin: 14px 0 0; }
-  .links a { margin-right: 4px; }
   nav { margin: 24px 0 0; padding: 8px 0; border-top: 1px solid #ccc; border-bottom: 1px solid #ccc; font-size: .92rem; }
   nav a { margin-right: 14px; color: #444; text-decoration: none; }
   nav a:hover { text-decoration: underline; }
   figure { margin: 22px 0; }
-  figure img { width: 100%; display: block; }
+  figure img, figure video { width: 100%; display: block; background: #000; }
+  figure svg { width: 100%; height: auto; display: block; }
+  .video-placeholder { aspect-ratio: 1920 / 800; background: #f2f2f2; border: 2px dashed #bbb; display: flex; align-items: center; justify-content: center; color: #777; font-size: .95rem; text-align: center; padding: 10px; }
   figcaption { font-size: .9rem; color: #555; margin-top: 6px; }
   table { border-collapse: collapse; margin: 14px 0; font-size: .92rem; }
   th, td { border: 1px solid #bbb; padding: 5px 10px; text-align: center; }
@@ -44,7 +50,8 @@
 <p class="meta">Aditya Dharap, Aarav Agrawal, Samarth Lamba, Shafi Khandakar</p>
 <p class="meta">CS 566 Computer Vision, University of Wisconsin&ndash;Madison, Fall 2026</p>
 <p class="links">
-  <a href="https://github.com/chillMonkey25/cs566_project">GitHub</a> |
+  <a href="https://github.com/WisconsinRobotics/feature_detector">Code</a> |
+  <a href="https://github.com/chillMonkey25/cs566_project">Website repo</a> |
   <a href="CS566_Project_Proposal.pdf">Proposal</a> |
   <a href="CS566_Midterm_Report.pdf">Midterm Report</a>
 </p>
@@ -55,98 +62,282 @@
   <a href="#method">Method</a>
   <a href="#results">Results</a>
   <a href="#limitations">Limitations</a>
-  <a href="#next">Next Steps</a>
+  <a href="#future">Future Work</a>
   <a href="#references">References</a>
 </nav>
 
+<!-- ============================== PROBLEM ============================== -->
 <h2 id="problem">Problem</h2>
 <p>
-  Our rover team competes in the University Rover Challenge (URC) at the Mars Desert Research Station in Utah.
-  One of the tasks is finding small objects lying on sandy and rocky ground. We only find out what the objects are
-  shortly before the competition, so we can't train a regular detector like YOLO on them ahead of time.
+  Our goal is to find the interesting parts of a desert scene, such as objects, people and ArUco markers,
+  without knowing in advance what they will look like. This comes from the University Rover Challenge (URC),
+  where a rover has to locate small items on sandy, rocky ground at the Mars Desert Research Station in Utah.
+  The items are revealed shortly before the competition, so there is no time to collect data and train a
+  standard detector such as YOLO on them.
 </p>
 <p>
-  The video feed makes this harder. It's sent back to the base station over a 900&nbsp;MHz radio link and compressed
-  to keep latency down, and after compression an object that already blends into the dirt can be hard for the
-  operator to see at all. Desert lighting adds strong shadows and glare on top of that. We placed 12th out of 38
-  finalist teams last season, and the vision system is one of the places we think we can improve the most.
-</p>
-<p>
-  Our idea is to treat this as anomaly detection. We train a model on what normal terrain looks like and flag
-  anything it can't explain. The goal is to run this on the rover's Jetson Orin Nano and draw the detections onto
-  the video <em>before</em> it's compressed, so they survive the trip to the base station.
+  Two things make this harder. The terrain itself is busy, with rocks, shadows and glare that change from frame
+  to frame, and the objects are often small and close in color to the dirt. The rover's video also returns to the
+  operators over a 900&nbsp;MHz radio link and is heavily compressed, so a small object can disappear from the
+  operator's screen entirely. We therefore run detection on the rover, on the clear camera frames, and draw the
+  boxes onto the video before it is compressed.
 </p>
 
+<!-- ============================== RELATED ============================== -->
 <h2 id="related">Related Work</h2>
 <p>
-  A lot of recent work on detecting unknown objects builds on large pretrained models: feature extractors like
-  DINOv2 and CLIP, segmentation models like SAM and SAM&nbsp;2, and vision-language models that can be prompted with
-  text. These handle new objects and lighting well, but they're too heavy to run in real time on a Jetson Orin
-  Nano that also has to run the rest of the rover's perception and planning.
+  Much recent work on unknown-object detection builds on large pretrained models: feature extractors such as
+  DINOv2 and CLIP, promptable segmenters such as SAM and SAM&nbsp;2, and vision-language models. They generalize
+  well, but they are too heavy to run in real time on a Jetson Orin Nano that also runs the rest of the rover's
+  software.
 </p>
 <p>
-  We build on two lighter methods instead. Mujkic et al. [1] train a convolutional autoencoder on normal farm
-  terrain and find obstacles through reconstruction error. That is our baseline. Biardeau et al. [2] add a memory
-  of earlier video frames to a video transformer for obstacle detection on an agricultural rover, and we plan to
-  borrow that idea to separate real objects from shadows that come and go as the rover moves.
+  We build on lighter methods. Mujkic et al. [1] train a convolutional autoencoder on normal farm terrain and find
+  obstacles from reconstruction error; this is our base model. Biardeau et al. [2] use a memory of earlier frames
+  to stabilize obstacle detection on an agricultural rover, which motivated our temporal accumulation of anomaly
+  maps. For motion we use classical tools: Shi&ndash;Tomasi corners [4], pyramidal Lucas&ndash;Kanade optical
+  flow [5, 6], RANSAC homography fitting [7] and CLAHE contrast equalization [8].
 </p>
 
+<!-- ============================== METHOD ============================== -->
 <h2 id="method">Method</h2>
-
-<h3>Autoencoder</h3>
 <p>
-  We use the convolutional autoencoder from Mujkic et al. [1]. The encoder has five convolutional layers with
-  64, 128, 256, 512 and 1024 filters, each followed by batch norm and LeakyReLU, and ends in a 16-channel
-  bottleneck. The decoder mirrors it with ReLU and a final sigmoid. All layers use stride 2 except the last encoder
-  layer and first decoder layer.
+  The system has two loops that run at different speeds. A lightweight <strong>tracker</strong> runs on every
+  camera frame (30&nbsp;fps) and estimates how the ground moved between frames. The heavier
+  <strong>detector</strong> (autoencoder, anomaly map, boxes) runs on every third frame (10&nbsp;Hz). Its result
+  arrives a few frames late, and the tracker uses the motion it recorded in the meantime to move the new boxes to
+  where the objects are now.
 </p>
 
-<h3>Training</h3>
-<p>
-  We trained on the <a href="https://datasets.arches-projekt.de/morocco2018/">MADMAX</a> dataset, which was
-  recorded in the Moroccan desert. Locations B, C and E were used for training and D, F and G were held out for
-  validation, with images resized to 768&times;576. The loss is mean squared error between the input and its
-  reconstruction. We used Adam (learning rate 1e-5), batch size 48 and mixed precision, trained for 167 epochs,
-  and kept the checkpoint with the lowest validation loss.
-</p>
 <figure>
-  <img src="images/training_curve.png" alt="Training and validation reconstruction MSE per epoch">
-  <figcaption>Figure 1. Reconstruction error per epoch. It levels off after about 40 epochs. Validation MSE ends at
-    0.0103, about twice the training MSE (0.0053), but doesn't go back up.</figcaption>
+<svg viewBox="0 0 860 330" xmlns="http://www.w3.org/2000/svg" font-family="Georgia, serif" font-size="13">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#444"/>
+    </marker>
+  </defs>
+  <!-- lanes -->
+  <text x="10" y="22" font-weight="bold" fill="#1a5fb4">Every frame, 30 fps: tracker (LK + homography)</text>
+  <text x="10" y="192" font-weight="bold" fill="#b5482a">Every 3rd frame, 10 Hz: detector (autoencoder)</text>
+  <g fill="#fff" stroke="#1a5fb4" stroke-width="1.5">
+    <rect x="10"  y="36" width="120" height="56" rx="4"/>
+    <rect x="160" y="36" width="140" height="56" rx="4"/>
+    <rect x="330" y="36" width="140" height="56" rx="4"/>
+    <rect x="500" y="36" width="140" height="56" rx="4"/>
+    <rect x="670" y="36" width="180" height="56" rx="4"/>
+  </g>
+  <g text-anchor="middle" fill="#222">
+    <text x="70"  y="60">Camera frame</text><text x="70" y="78" fill="#666">1920 × 800</text>
+    <text x="230" y="60">Gray + CLAHE</text><text x="230" y="78" fill="#666">contrast boost</text>
+    <text x="400" y="60">Shi–Tomasi corners</text><text x="400" y="78" fill="#666">4 × 4 grid, ground</text>
+    <text x="570" y="60">LK flow + RANSAC</text><text x="570" y="78" fill="#666">homography H</text>
+    <text x="760" y="60">Warp boxes by H</text><text x="760" y="78" fill="#666">draw on video</text>
+  </g>
+  <g stroke="#444" stroke-width="1.4" marker-end="url(#ar)">
+    <line x1="130" y1="64" x2="158" y2="64"/><line x1="300" y1="64" x2="328" y2="64"/>
+    <line x1="470" y1="64" x2="498" y2="64"/><line x1="640" y1="64" x2="668" y2="64"/>
+  </g>
+  <!-- H history -->
+  <rect x="500" y="118" width="140" height="34" rx="4" fill="#f4f4f4" stroke="#888"/>
+  <text x="570" y="140" text-anchor="middle">H history (15)</text>
+  <line x1="570" y1="92" x2="570" y2="116" stroke="#444" stroke-width="1.4" marker-end="url(#ar)"/>
+
+  <g fill="#fff" stroke="#b5482a" stroke-width="1.5">
+    <rect x="10"  y="206" width="120" height="56" rx="4"/>
+    <rect x="160" y="206" width="140" height="56" rx="4"/>
+    <rect x="330" y="206" width="140" height="56" rx="4"/>
+    <rect x="500" y="206" width="140" height="56" rx="4"/>
+    <rect x="670" y="206" width="180" height="56" rx="4"/>
+  </g>
+  <g text-anchor="middle" fill="#222">
+    <text x="70"  y="230">Autoencoder</text><text x="70" y="248" fill="#666">768 × 576</text>
+    <text x="230" y="230">Anomaly map</text><text x="230" y="248" fill="#666">feature difference</text>
+    <text x="400" y="230">Enhance</text><text x="400" y="248" fill="#666">EMA + bg sub + z</text>
+    <text x="570" y="230">Boxes</text><text x="570" y="248" fill="#666">threshold + grow</text>
+    <text x="760" y="230">Catch-up sync</text><text x="760" y="248" fill="#666">chain H since frame d</text>
+  </g>
+  <g stroke="#444" stroke-width="1.4" marker-end="url(#ar)">
+    <line x1="130" y1="234" x2="158" y2="234"/><line x1="300" y1="234" x2="328" y2="234"/>
+    <line x1="470" y1="234" x2="498" y2="234"/><line x1="640" y1="234" x2="668" y2="234"/>
+  </g>
+  <!-- H to enhance & sync -->
+  <path d="M520,152 C520,180 420,180 410,204" fill="none" stroke="#888" stroke-dasharray="4 3" stroke-width="1.4" marker-end="url(#ar)"/>
+  <path d="M640,140 C740,140 770,180 770,204" fill="none" stroke="#888" stroke-dasharray="4 3" stroke-width="1.4" marker-end="url(#ar)"/>
+  <!-- sync up to tracker -->
+  <path d="M820,206 C840,170 840,120 820,94" fill="none" stroke="#444" stroke-width="1.4" marker-end="url(#ar)"/>
+  <text x="845" y="160" text-anchor="end" fill="#666" font-size="12">new boxes</text>
+  <text x="10" y="300" fill="#555" font-size="12.5">Dashed: the homographies the tracker records are reused to align old anomaly maps (Enhance) and to fast-forward late detections (Catch-up sync).</text>
+</svg>
+<figcaption>Figure 1. Full pipeline. The tracker and the detector share the per-frame homographies.</figcaption>
 </figure>
 
-<h3>Augmentation</h3>
+<h3>1. Autoencoder and anomaly maps</h3>
 <p>
-  Shadows and glare caused a lot of trouble in our earlier desert testing, so we wanted the model to see them as
-  normal. We made one augmented copy of every training image (11,731 extra images, 23,462 total). About half got a
-  soft shadow coming in from the edge of the frame, shaped like the rover, a mast or a rock. About a third got sun
-  glare or lens flare, and about a third had a patch of terrain from a different frame blended in.
-  Validation images were left as they were.
+  The base model is the convolutional autoencoder of Mujkic et al. [1]: an encoder of five stride-2 convolutions
+  (64&ndash;1024 filters, batch norm, LeakyReLU) down to a 16-channel bottleneck, and a mirrored decoder with a
+  sigmoid output. We first trained it on normal terrain from the
+  <a href="https://datasets.arches-projekt.de/morocco2018/">MADMAX</a> dataset, with added synthetic shadows,
+  glare and mixed terrain patches (23,462 training images at 768&times;576), so anything that is not terrain is
+  reconstructed poorly. The pipeline now uses a semi-supervised version of the same network
+  (<code>ae_semisup_best.pt</code>), run in FP16 on the GPU.
+</p>
+<p>
+  Instead of comparing pixels, we compare the encoder's own features of the input \(x\) and its reconstruction
+  \(\hat{x}\). For each of the first four encoder blocks \(l\), features are normalized per channel with the
+  mean \(\mu_l\) and standard deviation \(\sigma_l\) measured on training frames, and the anomaly score at pixel
+  \(p\) is
+</p>
+\[
+  M_l(p) = \frac{\tfrac{1}{C_l}\sum_{c}\left| \tilde f_{l,c}(x)(p) - \tilde f_{l,c}(\hat{x})(p) \right|}
+                {\operatorname{mean}\left|\tilde f_l(x)\right|},
+  \qquad
+  \tilde f_{l,c} = \frac{f_{l,c} - \mu_{l,c}}{\sigma_{l,c}},
+  \qquad
+  M = \operatorname{blur}_{9\times9}\Big(\tfrac14 \sum_{l=1}^{4} \operatorname{up}(M_l)\Big).
+\]
+<p>
+  At the midterm, these encoder features beat VGG19 features on pasted-object tests (97.8% vs 88.0% of colored
+  objects found) without running a second network.
 </p>
 
-<h3>Anomaly maps</h3>
+<h3>2. From anomaly map to bounding boxes</h3>
 <p>
-  Like Mujkic et al., we compare deep features of the input and its reconstruction instead of raw pixels. We
-  tried two feature extractors: VGG19, as in the paper, and the encoder half of our own autoencoder. The encoder
-  is already running, so using it avoids a second network.
+  A pixel is anomalous if its score is above a threshold \(T\). Connected anomalous pixels within 8&nbsp;px of
+  each other are merged into one region, regions smaller than a minimum area are dropped, and at most 10 boxes are
+  kept, sorted by peak score. Each surviving region then <em>grows</em> into connected pixels above
+  \(0.8\,T\), so the box covers the whole object rather than just its hottest core. Growth is capped at
+  8&times; the region's size so a box cannot bleed into the terrain. Growing raised box IoU from 0.615 to
+  0.639 with the same recall and false-alarm rate.
 </p>
 <p>
-  For each of layers 2&ndash;5 we normalize the features with per-channel means and standard deviations computed on
-  training frames. We then take the absolute difference between input and reconstruction at each location,
-  average over channels and divide by the input's mean feature size for that layer. The per-layer maps are
-  upsampled to full resolution and averaged. The paper doesn't say exactly how to get a per-pixel map from its
-  score, so this part is our interpretation.
+  \(T\) is not hand-tuned. We calibrate it on object-free frames by bisection: false alarms only drop as \(T\)
+  rises, so we search for the smallest \(T\) at which at most 5% of clean frames produce any box. On 400 clean
+  MADMAX frames with a 250-pixel minimum area, this gives \(T = 1.22\).
+</p>
+<p>
+  A single fixed \(T\) does not transfer well between drives: calibrated on one MADMAX drive, it gave 17.6% false
+  alarms on one held-out drive and 0.4% on another. We added an optional adaptive threshold for live video. For
+  every frame we record its <em>critical threshold</em> \(c_t\), the highest \(T\) that would still produce a
+  box, and set
+</p>
+\[
+  T_t = \operatorname{median}(c_{t-50:t}) + k \cdot 1.4826\,\operatorname{MAD}(c_{t-50:t}), \qquad k = 2.25 .
+\]
+<p>
+  The median and MAD ignore the occasional frame with a real object. On the same two drives, the adaptive
+  threshold held 4.0% and 6.4% false alarms against the 5% target.
 </p>
 
+<h3>3. Motion compensation: Lucas&ndash;Kanade and homographies</h3>
+<p>
+  Between two consecutive frames, most of what the camera sees is the ground plane. When the rover drives, that
+  plane moves in a way a single 3&times;3 homography \(H\) describes well:
+</p>
+\[
+  \begin{bmatrix} x' \\ y' \\ 1 \end{bmatrix} \sim H \begin{bmatrix} x \\ y \\ 1 \end{bmatrix},
+  \qquad
+  H = \begin{bmatrix} h_{11} & h_{12} & h_{13} \\ h_{21} & h_{22} & h_{23} \\ h_{31} & h_{32} & 1 \end{bmatrix}.
+\]
+<p>We estimate \(H\) on every frame in four steps:</p>
+<ol>
+  <li><strong>Preprocess.</strong> Convert to grayscale and apply CLAHE (clip limit 2.0, 8&times;8 tiles) so that
+    washed-out sand still has texture to track.</li>
+  <li><strong>Pick points.</strong> Split the ground region below the horizon into a 4&times;4 grid and take up to
+    12 Shi&ndash;Tomasi corners per cell. The grid spreads points across the whole plane instead of letting one
+    rocky patch take them all.</li>
+  <li><strong>Track points.</strong> Pyramidal Lucas&ndash;Kanade (25&times;25 window, 4 pyramid levels) finds where
+    each point moved. LK assumes a patch keeps its brightness and moves by a small \((u, v)\), which gives the
+    least-squares system
+    \[
+      \begin{bmatrix} \sum I_x^2 & \sum I_x I_y \\ \sum I_x I_y & \sum I_y^2 \end{bmatrix}
+      \begin{bmatrix} u \\ v \end{bmatrix}
+      = - \begin{bmatrix} \sum I_x I_t \\ \sum I_y I_t \end{bmatrix}
+    \]
+    over the window, solved coarse-to-fine. We also track each point backwards and keep it only if it returns
+    within 1.5&nbsp;px of where it started.</li>
+  <li><strong>Fit and check.</strong> RANSAC fits \(H\) to the surviving matches (3&nbsp;px tolerance, at least 12
+    inliers). We reject a fit and use the identity instead if it is implausible for one frame of driving: the scale
+    \(\det H_{1:2,1:2}\) must stay between 0.7 and 1.4, and the perspective terms \(|h_{31}|, |h_{32}|\) must stay
+    under 0.002.</li>
+</ol>
+<p>
+  Boxes are moved by warping their four corners through \(H\) and taking the enclosing axis-aligned box.
+</p>
+
+<h3>4. Catching up late detections</h3>
+<p>
+  The autoencoder is too slow to run on every frame, so its boxes for frame \(d\) only arrive a few frames later
+  (we simulate a 4-frame delay). The tracker keeps the last 15 frame-to-frame homographies, so when the result
+  arrives at frame \(t\) it fast-forwards the boxes with
+</p>
+\[
+  H_{\text{catch-up}} = H_{t}\, H_{t-1} \cdots H_{d+1}.
+\]
+<p>
+  Between detector updates, the tracker keeps moving the boxes with each new \(H\), so they stay on the objects at
+  the full 30&nbsp;fps.
+</p>
+
+<h3>5. Anomaly map enhancement</h3>
+<p>
+  Raw anomaly maps flicker from frame to frame, and the terrain and horizon glow faintly everywhere. Three steps
+  clean them up before thresholding:
+</p>
+<ol>
+  <li><strong>Temporal averaging with motion compensation.</strong> The previous accumulated map is warped into
+    the current view with the chained homography and blended in:
+    \[ A_t = \alpha\, M_t + (1-\alpha)\, \operatorname{warp}(A_{t-1}, H), \qquad \alpha = 0.65 . \]
+    Real objects stay put on the ground and add up, while one-off noise averages out. Pixels with no warped history
+    fall back to the current map.</li>
+  <li><strong>Background subtraction.</strong> We subtract the larger of two blurred copies of \(A_t\): a
+    61&times;61 Gaussian for slowly varying terrain, and a wide, flat 151&times;3 Gaussian for the horizontal band
+    along the horizon,
+    \[ D = A_t - \max\big(G_{61\times61} * A_t,\; G_{151\times3} * A_t\big). \]</li>
+  <li><strong>Robust z-score.</strong> Inside the region of interest, which excludes the rover's chassis and
+    camera mounts at the frame edges, we express each pixel in standard deviations above typical terrain, using the
+    median and MAD so that the objects themselves do not inflate the scale:
+    \[ z = \max\!\left(0,\; \frac{D - \operatorname{median}(D)}{1.4826\,\operatorname{MAD}(D)}\right). \]
+    Boxes come from \(z > 8\), grown into \(z > 6\) (0.75&times;). Because \(z\) has no units, the same threshold
+    works in clean simulation and noisy real desert footage.</li>
+</ol>
+
+<!-- ============================== RESULTS ============================== -->
 <h2 id="results">Results</h2>
 
-<h3>Pasted-object test</h3>
+<h3>Simulation</h3>
 <p>
-  To compare the two feature extractors, we pasted objects into held-out MADMAX frames: six colored blobs and three
-  white shapes (a rectangle and two pipes), at three sizes and nine positions with ten repeats each, for 2,430 trials.
-  Each edited frame is scored alongside the same frame without the object. For each method, we set the threshold on
-  separate clean frames so that about 5% of them trigger a false alarm. An object counts as found if any pixel above
-  threshold is on it or within 16 pixels of it.
+  To test the full pipeline on moving video, we drove a rover through a custom desert environment we built in
+  Unity. The simulated camera records at 1920&times;800 and 30&nbsp;fps. The tracker runs on every frame, the
+  detector on every third frame (10&nbsp;Hz), and detections are delivered 4 frames (about 0.13&nbsp;s) late to
+  mimic GPU compute time on the rover. The pipeline writes three videos from the same run.
+</p>
+
+<figure>
+  <!-- TODO: replace with <video src="videos/tracked.mp4" controls muted loop playsinline preload="metadata"></video> -->
+  <div class="video-placeholder">Video coming soon: tracked objects</div>
+  <figcaption>Video 1. Tracked objects. Boxes from the detector are carried between detector updates by the
+    LK + homography tracker. The label shows <code>SYNC (AE)</code> on frames where fresh detections arrive and
+    <code>TRACKED (LK+H)</code> in between.</figcaption>
+</figure>
+<figure>
+  <!-- TODO: replace with <video src="videos/heatmap.mp4" controls muted loop playsinline preload="metadata"></video> -->
+  <div class="video-placeholder">Video coming soon: enhanced anomaly map</div>
+  <figcaption>Video 2. Enhanced anomaly map (z-score) after temporal averaging, background subtraction and
+    normalization, masked to the ground region. Brighter means more standard deviations above normal terrain.</figcaption>
+</figure>
+<figure>
+  <!-- TODO: replace with <video src="videos/pipeline.mp4" controls muted loop playsinline preload="metadata"></video> -->
+  <div class="video-placeholder">Video coming soon: detector output (pipeline)</div>
+  <figcaption>Video 3. Detector output alone, without tracking: raw boxes with their peak points, scores and the
+    detected-pixel mask. Between detector updates, the last boxes are held in place rather than moved
+    (<code>HELD</code>), which shows why the tracker is needed.</figcaption>
+</figure>
+
+<h3>Pasted-object test (midterm)</h3>
+<p>
+  To compare feature extractors, we pasted six colored blobs and three white shapes into held-out MADMAX frames at
+  three sizes and nine positions, for 2,430 trials, each scored against the same frame without the object.
+  Thresholds were set for 5% false alarms on separate clean frames.
 </p>
 <table>
   <tr><th rowspan="2"></th><th colspan="2">Colored objects</th><th colspan="2">White objects</th></tr>
@@ -154,105 +345,68 @@
   <tr><td>Found</td><td>88.0%</td><td>97.8%</td><td>1.6%</td><td>0.0%</td></tr>
   <tr><td>False alarms on clean frame</td><td>5.4%</td><td>7.6%</td><td>4.6%</td><td>6.3%</td></tr>
   <tr><td>AUROC</td><td>0.971</td><td>0.991</td><td>0.510</td><td>0.446</td></tr>
-  <tr><td>Highest point of map is on object</td><td>99.3%</td><td>100%</td><td>35.8%</td><td>20.7%</td></tr>
   <tr><td>IoU with object</td><td>0.52</td><td>0.78</td><td>0.00</td><td>0.00</td></tr>
 </table>
 <p>
-  On colored objects the encoder features do better on everything except false alarms. VGG19 mostly misses
-  objects near the top of the frame, where things are farther away and smaller:
-</p>
-<div class="side-by-side">
-  <table>
-    <tr><th>VGG19</th><th>Left</th><th>Center</th><th>Right</th></tr>
-    <tr><td>Top</td><td>80%</td><td>82%</td><td>84%</td></tr>
-    <tr><td>Middle</td><td>88%</td><td>95%</td><td>92%</td></tr>
-    <tr><td>Bottom</td><td>88%</td><td>92%</td><td>92%</td></tr>
-  </table>
-  <table>
-    <tr><th>Encoder</th><th>Left</th><th>Center</th><th>Right</th></tr>
-    <tr><td>Top</td><td>98%</td><td>98%</td><td>97%</td></tr>
-    <tr><td>Middle</td><td>97%</td><td>99%</td><td>97%</td></tr>
-    <tr><td>Bottom</td><td>99%</td><td>97%</td><td>99%</td></tr>
-  </table>
-</div>
-<p class="note">Share of colored objects found at each screen position.</p>
-<p>
-  Most of the encoder's extra false alarms come from rocky ground. On smooth ground it raised a false alarm on
-  2.8% of clean frames, and on the roughest ground that rose to 11.7%. VGG19 went the other way (10.6% on smooth
-  ground, 1.1% on rough ground).
-</p>
-<p>
-  Neither method can find white objects. A flat white patch actually looks <em>less</em> unusual to the model than
-  textured gravel: adding one raised the frame's highest score in only 16% of trials with the encoder, when chance
-  would be 50%. We went with the encoder features anyway, since they're clearly better on colored objects and
-  cost nothing extra to compute.
+  VGG19 mostly missed objects near the top of the frame (80&ndash;84% found), while the encoder stayed at
+  97&ndash;99% everywhere. Neither method finds white objects: a flat white patch looks <em>less</em> unusual to
+  the model than gravel.
 </p>
 <figure>
-  <img src="images/synthetic_trials.jpg" alt="Pasted-object examples: input, anomaly map, predicted mask">
-  <figcaption>Figure 2. Examples from the pasted-object test. (a) The encoder finds a red blob (IoU 0.75).
-    (b) VGG19 misses a small red blob near the horizon. (c) The encoder misses a white rectangle, which scores lower
-    than the ground around it.</figcaption>
+  <img src="images/synthetic_trials.jpg" alt="Pasted-object examples">
+  <figcaption>Figure 2. Pasted-object examples. (a) The encoder finds a red blob. (b) VGG19 misses a small red blob
+    near the horizon. (c) The encoder misses a white rectangle.</figcaption>
 </figure>
 
 <h3>Real photos from Utah</h3>
-<p>
-  We also ran the model on photos from last year's competition area. These aren't part of the training data, and the
-  terrain and camera are different from MADMAX.
-</p>
 <figure>
-  <img src="images/real_canister.jpg" alt="Red water bottle on gravel">
-  <figcaption>Figure 3. A red water bottle on gravel shows up clearly, but the people and buildings in the background
-    score even higher.</figcaption>
+  <img src="images/real_mallet_hiker.jpg" alt="Orange mallet with a hiker in the background">
+  <figcaption>Figure 3. An orange mallet gets the strongest response in the frame, even with a person walking
+    through it.</figcaption>
 </figure>
 <figure>
   <img src="images/real_orange_tool.jpg" alt="Orange mallet on a rocky slope">
-  <figcaption>Figure 4. An orange mallet on a rocky slope gets the strongest response in the image. The rocks around it
-    stay low.</figcaption>
-</figure>
-<figure>
-  <img src="images/real_mallet_hiker.jpg" alt="Orange mallet with a hiker in the background">
-  <figcaption>Figure 5. The mallet again, with a person walking through the frame. The mallet is still the strongest
-    response, and the person only shows up faintly.</figcaption>
+  <figcaption>Figure 4. The mallet on a rocky slope. The rocks around it stay low.</figcaption>
 </figure>
 <figure>
   <img src="images/real_far_marker_fence.jpg" alt="Small distant orange marker near a fence">
-  <figcaption>Figure 6. A small orange marker far from the camera is picked up, but the fence posts and bushes along
-    the horizon score about the same.</figcaption>
+  <figcaption>Figure 5. A small distant marker is picked up, but fence posts and bushes score about as high.</figcaption>
 </figure>
+
+<h3>Training</h3>
 <figure>
-  <img src="images/failure_far_hammer.jpg" alt="Distant rock hammer that barely registers">
-  <figcaption>Figure 7. A rock hammer in the middle distance barely registers. The horizon and power poles
-    dominate the map.</figcaption>
+  <img src="images/training_curve.png" alt="Training and validation reconstruction MSE per epoch">
+  <figcaption>Figure 6. Reconstruction error over 167 epochs. Validation MSE settles at 0.0103 with no sign of
+    overfitting.</figcaption>
 </figure>
 
-<h3>Speed</h3>
-<p>
-  As a first check, the model ran at about 4.3 frames per second on the CPU of an Apple M5 laptop (0.23&nbsp;s per
-  image). That's well under the 30&nbsp;fps we want, but the Jetson has a GPU, so the real number will come from
-  testing on the rover.
-</p>
-
+<!-- ============================== LIMITATIONS ============================== -->
 <h2 id="limitations">Limitations</h2>
 <p>
-  The pasted objects have clean edges, no shadows and mostly bright colors, so the numbers above are good for
-  comparing the two methods but say little about how the system will do in the field. Real objects blend in more,
-  as Figures 6 and 7 show. Our "found" rule is also generous, and the encoder's false-alarm rate came out above
-  the 5% we aimed for. White and featureless objects are a real gap, since a lot of equipment and markers look like
-  that. Finally, MADMAX was shot with a handheld camera in Morocco, mostly pointed down at bare ground, which is
-  different from a rover camera at MDRS. The real photos show the model reacting to the horizon, buildings and
-  people, which hardly appear in its training data.
+  The simulation is cleaner than the real desert, and its frame rate and delay are simulated rather than measured
+  on the Jetson. The homography model assumes the ground is roughly flat, so tall objects and steep slopes are
+  only approximately aligned, and the guardrails fall back to "no motion" when a frame has too little texture.
+  White and featureless objects remain undetected, and at a distance, fences, bushes and people can score as high
+  as the objects we want. Finally, the autoencoder was trained on MADMAX imagery from Morocco, which differs from
+  both the Unity scene and the rover's cameras at MDRS.
 </p>
 
-<h2 id="next">Next Steps</h2>
-<p>
-  We're adding the memory module based on Biardeau et al. [2] and comparing it against the autoencoder alone and
-  against the full method with the memory turned off. We're also moving the model onto the Jetson Orin Nano to
-  measure frame rate and test drawing detections onto the video before compression. Other things we want to try
-  are adjusting exposure and normalizing images so the training data looks more like the rover's cameras, turning
-  anomaly maps into boxes more reliably, and running the model only on some frames while tracking boxes between
-  them to save compute.
-</p>
+<!-- ============================== FUTURE ============================== -->
+<h2 id="future">Future Work</h2>
+<ul>
+  <li><strong>Run it on the rover.</strong> Deploy on the Jetson Orin Nano with the detector on the GPU in
+    parallel with the tracker, and measure the real frame rate and detection delay.</li>
+  <li><strong>Test on real rover video,</strong> including the compressed stream, and check that the boxes
+    stay readable at the base station.</li>
+  <li><strong>Turn on the adaptive threshold</strong> for live driving, so the threshold follows the terrain
+    instead of being fixed per dataset.</li>
+  <li><strong>Say what was found.</strong> Pass each box to a lightweight classifier or a dedicated ArUco decoder,
+    so operators see "marker", "person" or "unknown object" instead of a plain box.</li>
+  <li><strong>Close the gaps:</strong> retrain on footage from the rover's own cameras, and add a color or
+    brightness cue for white and featureless objects.</li>
+</ul>
 
+<!-- ============================== REFERENCES ============================== -->
 <h2 id="references">References</h2>
 <ol class="refs">
   <li>E. Mujkic, M. P. Philipsen, T. B. Moeslund, M. P. Christiansen, O. Ravn.
@@ -262,6 +416,13 @@
     <a href="https://arxiv.org/abs/2606.26151v1">Unsupervised Memory-Enhanced Video Transformers: Obstacle Detection
     for Autonomous Agricultural Rover</a>. arXiv, 2026.</li>
   <li><a href="https://datasets.arches-projekt.de/morocco2018/">MADMAX dataset</a> (Morocco 2018).</li>
+  <li>J. Shi, C. Tomasi. Good Features to Track. <em>CVPR</em>, 1994.</li>
+  <li>B. D. Lucas, T. Kanade. An Iterative Image Registration Technique with an Application to Stereo Vision.
+    <em>IJCAI</em>, 1981.</li>
+  <li>J.-Y. Bouguet. Pyramidal Implementation of the Lucas Kanade Feature Tracker. Intel Corporation, 2000.</li>
+  <li>M. A. Fischler, R. C. Bolles. Random Sample Consensus: A Paradigm for Model Fitting with Applications to
+    Image Analysis and Automated Cartography. <em>Communications of the ACM</em> 24(6), 1981.</li>
+  <li>K. Zuiderveld. Contrast Limited Adaptive Histogram Equalization. <em>Graphics Gems IV</em>, 1994.</li>
 </ol>
 
 <footer>CS 566, Fall 2026</footer>
