@@ -3,7 +3,7 @@
 **CS 566: Computer Vision · University of Wisconsin–Madison · Fall 2026**
 Aditya Dharap · Aarav Agrawal · Samarth Lamba · Shafi Khandakar
 
-🌐 **Project website:** https://chillmonkey25.github.io/cs566_project/
+🌐 **Project website:** https://chillmonkey25.github.io/Desert-Anomaly-Detection/
 
 ## About
 For the University Rover Challenge, our rover must find small objects on desert terrain
